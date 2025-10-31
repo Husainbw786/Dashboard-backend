@@ -88,6 +88,16 @@ function makeRequest(endpoint, params, method = 'GET') {
   });
 }
 
+// Health check route
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'OK',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    environment: process.env.NODE_ENV || 'development'
+  });
+});
+
 // API Routes
 app.get('/api/users', async (req, res) => {
   try {
