@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import https from 'https';
-import OpenAI from 'openai';
+import { Groq } from 'groq-sdk';
 import dotenv from 'dotenv';
 import { getMetricsData, getMetricsDataWithDates, getMetricsDataWithMeetings } from './api-server.js';
 import { getDateExtractionPrompt, getAnalysisPrompt } from './ai-prompts.js';
@@ -27,9 +27,9 @@ const CONFIG = {
   TEAM_ID: null,
 };
 
-// Initialize OpenAI client
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
+// Initialize Groq client
+const groq = new Groq({
+  apiKey: process.env.GROQ_API_KEY
 });
 
 const ENDPOINTS = {
@@ -167,11 +167,13 @@ app.post('/api/ai-query', async (req, res) => {
     // Step 1: Ask OpenAI to extract date range and intent from the query
     const dateExtractionPrompt = getDateExtractionPrompt(query);
 
-    const dateResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+    const dateResponse = await groq.chat.completions.create({
+      model: "openai/gpt-oss-20b",
       messages: [{ role: "user", content: dateExtractionPrompt }],
       temperature: 0.1,
-      response_format: { type: "json_object" }
+      max_completion_tokens: 8192,
+      top_p: 1,
+      reasoning_effort: "medium"
     });
 
     let dateInfo;
@@ -204,10 +206,13 @@ app.post('/api/ai-query', async (req, res) => {
     // Step 3: Ask OpenAI to analyze the data and provide an answer
     const analysisPrompt = getAnalysisPrompt(query, dateInfo, metricsData);
 
-    const analysisResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
+    const analysisResponse = await groq.chat.completions.create({
+      model: "openai/gpt-oss-20b",
       messages: [{ role: "user", content: analysisPrompt }],
       temperature: 0.3,
+      max_completion_tokens: 8192,
+      top_p: 1,
+      reasoning_effort: "medium"
     });
 
     const answer = analysisResponse.choices[0].message.content;
