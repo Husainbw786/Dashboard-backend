@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import https from 'https';
-import OpenAI from 'openai';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import dotenv from 'dotenv';
 import { getMetricsData, getMetricsDataWithDates, getMetricsDataWithMeetings } from './api-server.js';
 import { getDateExtractionPrompt, getAnalysisPrompt } from './ai-prompts.js';
@@ -27,10 +27,9 @@ const CONFIG = {
   TEAM_ID: null,
 };
 
-// Initialize OpenAI client
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
-});
+// Initialize Google Gemini client
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
 
 const ENDPOINTS = {
   GET_VISIBLE_ACCOUNTS: 'get-visible-accounts',
@@ -164,34 +163,34 @@ app.post('/api/ai-query', async (req, res) => {
       return res.status(400).json({ error: 'Query is required' });
     }
 
-    // Step 1: Ask OpenAI to extract date range and intent from the query
+    // Step 1: Ask Gemini to extract date range and intent from the query
     const dateExtractionPrompt = getDateExtractionPrompt(query);
 
-    const dateResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [{ role: "user", content: dateExtractionPrompt }],
-      temperature: 0.1,
-      response_format: { type: "json_object" }
-    });
+    const dateResponse = await model.generateContent(dateExtractionPrompt);
 
     let dateInfo;
     try {
-      const aiResponse = dateResponse.choices[0].message.content;
+      const aiResponse = dateResponse.response.text();
       console.log('AI Date Response:', aiResponse); // Debug log
       
-      // Try to extract JSON from the response if it contains extra text
+      // Try to extract JSON from the response (handle markdown code blocks and plain JSON)
       let jsonStr = aiResponse;
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        jsonStr = jsonMatch[0];
+      const markdownMatch = aiResponse.match(/```json\s*([\s\S]*?)\s*```/);
+      if (markdownMatch) {
+        jsonStr = markdownMatch[1];
+      } else {
+        const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          jsonStr = jsonMatch[0];
+        }
       }
       
       dateInfo = JSON.parse(jsonStr);
     } catch (e) {
-      console.error('Failed to parse AI response:', dateResponse.choices[0].message.content);
+      console.error('Failed to parse AI response:', dateResponse.response.text());
       return res.status(500).json({ 
         error: 'Failed to parse date information from AI',
-        aiResponse: dateResponse.choices[0].message.content 
+        aiResponse: dateResponse.response.text() 
       });
     }
 
@@ -201,16 +200,12 @@ app.post('/api/ai-query', async (req, res) => {
       new Date(dateInfo.endDate)
     );
 
-    // Step 3: Ask OpenAI to analyze the data and provide an answer
+    // Step 3: Ask Gemini to analyze the data and provide an answer
     const analysisPrompt = getAnalysisPrompt(query, dateInfo, metricsData);
 
-    const analysisResponse = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [{ role: "user", content: analysisPrompt }],
-      temperature: 0.3,
-    });
+    const analysisResponse = await model.generateContent(analysisPrompt);
 
-    const answer = analysisResponse.choices[0].message.content;
+    const answer = analysisResponse.response.text();
 
     res.json({
       query,
